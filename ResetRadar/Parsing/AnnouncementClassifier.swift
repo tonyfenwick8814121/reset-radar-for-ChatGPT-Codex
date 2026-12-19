@@ -4,7 +4,7 @@ import Foundation
 /// Local, deterministic claims: each sentence has its own action, polarity and time.
 /// A missing date never prevents a credible explicit announcement from being surfaced.
 struct AnnouncementClassifier {
-    static let version = 9
+    static let version = 10
     private let resolver = TimeResolver()
 
     func classify(_ item: FeedItem, source: FeedSource, fetchedAt: Date, campaign: ResetCampaignContext? = nil) -> ResetEvent? {
@@ -114,11 +114,7 @@ struct AnnouncementClassifier {
             let expiryText = suffix(from: #"\b(?:expires?|expiry|valid until|use by|deadline)\b|失效|到期"#, in: claim.text)
             let actionText = suffix(from: #"\breset(?:s|ting)?\b|重置"#, in: claim.text) ?? claim.text
             let startText = claim.grant ? prefix(before: #"\b(?:expires?|expiry|valid until|use by|deadline)\b|失效|到期"#, in: actionText) : actionText
-            var resolution = resolver.resolve(startText, publishedAt: item.publishedAt)
-            if case .deadline = resolution {
-                // Keep date qualifiers before “reset”, e.g. “tomorrow ... reset by EOD PST”.
-                resolution = resolver.resolveEndOfDay(claim.text, publishedAt: item.publishedAt) ?? .unresolved("Missing EOD context")
-            }
+            let resolution = resolver.resolve(startText, publishedAt: item.publishedAt, deadlineContext: claim.text, isGrant: claim.grant)
             let arrival: Date?
             let deadlineZone: String?
             switch resolution {
@@ -192,7 +188,7 @@ struct AnnouncementClassifier {
         return "unknown"
     }
     private func resolved(_ text: String, publishedAt: Date?) -> Date? {
-        if case .exact(let date) = resolver.resolve(text, publishedAt: publishedAt) { return date }
+        if case .exact(let date) = resolver.resolve(text, publishedAt: publishedAt, isGrant: true) { return date }
         return nil
     }
     private func suffix(from pattern: String, in text: String) -> String? {

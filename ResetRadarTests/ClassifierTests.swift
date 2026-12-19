@@ -6,6 +6,57 @@ final class ClassifierTests: XCTestCase {
     private let fetched = ISO8601DateFormatter().date(from: "2026-09-09T08:00:00Z")!
 
     @MainActor
+    func testDecember19PreviewCountsDownToThePublishedPacificDeadline() throws {
+        let iso = ISO8601DateFormatter()
+        let published = iso.date(from: "2026-12-19T05:41:43Z")!
+        let item = FeedItem(id: "2134162240869916889", title: "",
+            body: "OK fine. Reset landing tomorrow by 4pm PST. Merry GPT-6.3 Astra. https://t.co/iOBNi47gWr",
+            url: URL(string: "https://x.com/thsottiaux/status/2134162240869916889"), publishedAt: published)
+        let target = iso.date(from: "2026-12-20T00:00:00Z")!
+        for checked in ["2026-12-19T05:45:44Z", "2026-12-19T15:32:56Z"] {
+            let now = iso.date(from: checked)!
+            let event = try XCTUnwrap(classifier.classify(item, source: source("codex-reset-json"), fetchedAt: now))
+            XCTAssertTrue(event.confirmedAnnouncement)
+            XCTAssertEqual(event.announcementStage, "preview")
+            XCTAssertEqual(event.kind, .automaticReset)
+            XCTAssertEqual(event.state, .scheduled)
+            XCTAssertEqual(event.precision, .approximate)
+            XCTAssertEqual(event.resetDeadlineZone, "PST")
+            XCTAssertEqual(event.countdownAt, target)
+            XCTAssertTrue(MonitorModel().isActionable(event, now: now))
+            let claim = try XCTUnwrap(event.matchedText)
+            XCTAssertEqual(CountdownView.deadlineNote(zone: "PST", claim: claim, locale: .zhHans), "按原文 PST 换算 · 可能提前完成")
+            XCTAssertEqual(CountdownView.deadlineNote(zone: "PST", claim: claim, locale: .en), "Converted from PST · May finish earlier")
+        }
+        let due = try XCTUnwrap(classifier.classify(item, source: source("codex-reset-json"), fetchedAt: target))
+        XCTAssertEqual(due.state, .dueUnconfirmed)
+        XCTAssertNil(due.completedAt)
+    }
+
+    func testClockCutoffMustBelongToAConfirmedAutomaticReset() throws {
+        let published = ISO8601DateFormatter().date(from: "2026-12-11T21:00:18Z")!
+        func classify(_ body: String) throws -> ResetEvent {
+            let item = FeedItem(id: "10", title: "", body: body, url: URL(string: "https://x.com/thsottiaux/status/10"), publishedAt: published)
+            return try XCTUnwrap(classifier.classify(item, source: source("codex-reset-json"), fetchedAt: published))
+        }
+        XCTAssertEqual(try classify("Reset lands by 8pm PST. Enjoy.").countdownAt,
+                       ISO8601DateFormatter().date(from: "2026-12-12T04:00:00Z"))
+        let grant = try classify("Your banked reset is available. Use by tomorrow 4pm PST.")
+        XCTAssertEqual(grant.expiresAt, ISO8601DateFormatter().date(from: "2026-12-13T00:00:00Z"))
+        XCTAssertNil(grant.targetAt)
+        XCTAssertFalse(grant.isResetDeadline)
+        for text in ["Maybe a reset tomorrow by 4pm PST.", "Reset tomorrow by 4pm PST?",
+                     "No reset tomorrow by 4pm PST.", "Monday reset landing by 4pm PST.",
+                     "Reset landing tomorrow, use your credits by 4pm PST.",
+                     "Reset landing tomorrow by 4pm PST or by 6pm PST.",
+                     "Codex users will receive a banked reset tomorrow by 4pm PST."] {
+            let event = try classify(text)
+            XCTAssertNil(event.countdownAt, text)
+            XCTAssertFalse(event.isResetDeadline, text)
+        }
+    }
+
+    @MainActor
     func testOctober13EODPSTPreviewHasApproximateCountdown() throws {
         let published = ISO8601DateFormatter().date(from: "2026-10-13T01:03:59Z")!
         let item = FeedItem(id: "2109812360596865224", title: "",
@@ -18,6 +69,7 @@ final class ClassifierTests: XCTestCase {
         XCTAssertEqual(event.countdownAt, ISO8601DateFormatter().date(from: "2026-10-13T08:00:00Z"))
         XCTAssertEqual(event.resetDeadlineZone, "PST")
         XCTAssertTrue(event.isResetDeadline)
+        XCTAssertTrue(CountdownView.deadlineNote(zone: "PST", claim: try XCTUnwrap(event.matchedText), locale: .zhHans).contains("午夜"))
         XCTAssertTrue(MonitorModel().isActionable(event, now: published.addingTimeInterval(192)))
     }
 

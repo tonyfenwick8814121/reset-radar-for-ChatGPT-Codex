@@ -5,6 +5,47 @@ final class TimeResolverTests: XCTestCase {
     private let resolver = TimeResolver()
     private let iso = ISO8601DateFormatter()
 
+    func testTomorrowByClockIsADeadlineAnchoredToThePacificPublicationDate() {
+        let published = iso.date(from: "2026-12-19T05:41:43Z")!
+        let target = iso.date(from: "2026-12-20T00:00:00Z")!
+        for phrase in ["tomorrow by 4pm PST", "tomorrow, by 4:00 PM pst", "by 4pm PST tomorrow", "by tomorrow 4pm PST"] {
+            XCTAssertEqual(resolver.resolve("Reset landing \(phrase).", publishedAt: published),
+                           .deadline(target, zone: "PST"), phrase)
+        }
+        XCTAssertEqual(resolver.resolve("Reset landing tomorrow at 4pm PST.", publishedAt: published), .exact(target))
+    }
+
+    func testDaytimeClockDeadlineAndPacificDaylightTransitions() {
+        let published = iso.date(from: "2026-12-11T21:00:18Z")!
+        for phrase in ["by 8pm PST", "today by 8pm PST", "before 8pm PST today"] {
+            XCTAssertEqual(resolver.resolve("Reset lands \(phrase).", publishedAt: published),
+                           .deadline(iso.date(from: "2026-12-12T04:00:00Z")!, zone: "PST"), phrase)
+        }
+        let spring = iso.date(from: "2026-03-08T06:30:00Z")!
+        for (zone, expected) in [("PT", "2026-03-08T23:15:00Z"), ("PDT", "2026-03-08T23:15:00Z"), ("PST", "2026-03-09T00:15:00Z")] {
+            XCTAssertEqual(resolver.resolve("Reset tomorrow by 4:15pm \(zone)", publishedAt: spring),
+                           .deadline(iso.date(from: expected)!, zone: zone))
+        }
+    }
+
+    func testClockDeadlinesNeverGuessTheDateOrZone() {
+        let published = iso.date(from: "2026-12-19T05:41:43Z")!
+        for text in ["tomorrow by 4pm", "by 4pm PST", "today by 4pm PST", "tomorrow by 4pm EST",
+                     "tomorrow by 14pm PST", "tomorrow by 4:61pm PST", "tomorrow by 4pm PST today",
+                     "by 10pm PST next week", "by 10pm PST on December 25", "Monday by 10pm PST"] {
+            guard case .unresolved = resolver.resolve("Reset landing \(text)", publishedAt: published) else {
+                XCTFail("Do not guess a deadline for \(text)"); continue
+            }
+        }
+        guard case .unresolved = resolver.resolve("Reset tomorrow by 4pm PST") else { return XCTFail("Missing publication") }
+        for (date, clock) in [("2026-03-08T07:30:00Z", "2:30am"), ("2026-11-01T06:30:00Z", "1:30am")] {
+            guard case .unresolved = resolver.resolve("Reset tomorrow by \(clock) PT", publishedAt: iso.date(from: date)) else {
+                XCTFail("A skipped or repeated hour is ambiguous")
+                continue
+            }
+        }
+    }
+
     func testSummerPT() {
         assertExact("Reset on September 9, 2026 at 14:00 PT.", equals: "2026-09-09T21:00:00Z")
     }

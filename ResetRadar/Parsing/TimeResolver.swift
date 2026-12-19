@@ -11,35 +11,52 @@ struct TimeResolver {
     private let utc = TimeZone(secondsFromGMT: 0)!
     private let losAngeles = TimeZone(identifier: "America/Los_Angeles")!
 
-    func resolve(_ text: String, publishedAt: Date? = nil, verifiedContextZone: String? = nil) -> Resolution {
+    func resolve(_ text: String, publishedAt: Date? = nil, verifiedContextZone: String? = nil,
+                 deadlineContext: String? = nil, isGrant: Bool = false) -> Resolution {
         if let result = resolveISO8601(text) { return result }
         if let result = resolveNamedDate(text) { return result }
+        // Grant availability and expiry use their own explicit times, never an automatic reset cutoff.
+        if !isGrant, let result = resolveDeadline(text, context: deadlineContext ?? text, publishedAt: publishedAt) { return result }
         if let result = resolveTomorrow(text, publishedAt: publishedAt, verifiedContextZone: verifiedContextZone) { return result }
         if let result = resolveIANADate(text) { return result }
-        if let result = resolveEndOfDay(text, publishedAt: publishedAt) { return result }
         return .unresolved("No unambiguous date, time, and zone")
     }
 
-    func resolveEndOfDay(_ text: String, publishedAt: Date?) -> Resolution? {
-        let pattern = #"(?i)\b(?:by|before)\s+(?:(?:today|tomorrow)\s+)?(?:EOD|(?:the\s+)?end of (?:the\s+)?day)(?:\s+(?:today|tomorrow))?\s+(?:in\s+)?(PST|PDT|PT|Pacific Standard Time|Pacific Daylight Time|Pacific Time)\b"#
+    private func resolveDeadline(_ text: String, context: String, publishedAt: Date?) -> Resolution? {
+        let pattern = #"(?i)\b(?:by|before)\s+(?:(?:today|tomorrow)\s+)?(?:EOD|(?:the\s+)?end of (?:the\s+)?day|(\d{1,2})(?::(\d{2}))?\s*(am|pm))(?:\s+(?:today|tomorrow))?\s+(?:in\s+)?(PST|PDT|PT|Pacific Standard Time|Pacific Daylight Time|Pacific Time)\b"#
         guard let values = captures(pattern, in: text) else { return nil }
-        // Unsupported date qualifiers must not silently become the publication day.
-        if text.range(of: #"(?i)\b(?:yesterday|next|last|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december)\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}/\d{1,2}\b"#, options: .regularExpression) != nil {
-            return .unresolved("Unsupported EOD date qualifier")
+        // Date qualifiers can precede the action, as in "Tomorrow ... reset by 4pm PST".
+        if context.range(of: #"(?i)\b(?:yesterday|next|last|day after tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december)\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}/\d{1,2}\b"#, options: .regularExpression) != nil {
+            return .unresolved("Unsupported deadline date qualifier")
         }
-        let tomorrow = text.range(of: #"(?i)\btomorrow\b"#, options: .regularExpression) != nil
-        if tomorrow && text.range(of: #"(?i)\btoday\b"#, options: .regularExpression) != nil {
-            return .unresolved("Conflicting EOD date qualifiers")
+        let tomorrow = context.range(of: #"(?i)\btomorrow\b"#, options: .regularExpression) != nil
+        if tomorrow && context.range(of: #"(?i)\btoday\b"#, options: .regularExpression) != nil {
+            return .unresolved("Conflicting deadline date qualifiers")
         }
         let abbreviation: String
-        switch values[1].uppercased() {
+        switch values[4].uppercased() {
         case "PACIFIC STANDARD TIME": abbreviation = "PST"
         case "PACIFIC DAYLIGHT TIME": abbreviation = "PDT"
         case "PACIFIC TIME": abbreviation = "PT"
-        default: abbreviation = values[1].uppercased()
+        default: abbreviation = values[4].uppercased()
         }
         guard let publishedAt, let zone = pacificZone(abbreviation) else {
-            return .unresolved("EOD lacks a publication date or explicit source time zone")
+            return .unresolved("Deadline lacks a publication date or explicit source time zone")
+        }
+        if !values[1].isEmpty {
+            // Only bind a single clock to the reset, not to a later instruction like "use credits by ...".
+            guard let cutoff = text.range(of: values[0]) else { return nil }
+            let prefix = text[..<cutoff.lowerBound]
+            let otherText = String(prefix) + " " + text[cutoff.upperBound...]
+            guard prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                  prefix.range(of: #"(?i)\b(?:resets?|landing|lands?|coming|scheduled|rolling out|completed|applied|today|tomorrow)[\s,]*$"#, options: .regularExpression) != nil,
+                  otherText.range(of: #"(?i)\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\beod\b|\bend of (?:the )?day\b"#, options: .regularExpression) == nil else {
+                return .unresolved("Unrelated or conflicting deadline")
+            }
+            let clock = relativeClock(values, publishedAt: publishedAt, zone: zone, days: tomorrow ? 1 : 0)
+            guard case .exact(let date) = clock else { return clock }
+            guard date > publishedAt else { return .unresolved("Deadline already passed at publication") }
+            return .deadline(date, zone: abbreviation)
         }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
@@ -80,6 +97,10 @@ struct TimeResolver {
         guard let publishedAt, let zone = explicitZone ?? verifiedContextZone.flatMap(TimeZone.init(identifier:)) else {
             return .unresolved("Relative date lacks a publication date or source time zone")
         }
+        return relativeClock(values, publishedAt: publishedAt, zone: zone, days: 1)
+    }
+
+    private func relativeClock(_ values: [String], publishedAt: Date, zone: TimeZone, days: Int) -> Resolution {
         guard var hour = Int(values[1]), (1...12).contains(hour) else { return .unresolved("Invalid hour") }
         let minute = values.count > 2 ? (Int(values[2]) ?? 0) : 0
         guard (0...59).contains(minute) else { return .unresolved("Invalid minute") }
@@ -88,11 +109,11 @@ struct TimeResolver {
         if meridiem == "am" && hour == 12 { hour = 0 }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
-        let published = calendar.dateComponents([.year, .month, .day], from: publishedAt)
-        guard let anchor = calendar.date(from: published), let tomorrow = calendar.date(byAdding: .day, value: 1, to: anchor) else {
+        let anchor = calendar.startOfDay(for: publishedAt)
+        guard let day = calendar.date(byAdding: .day, value: days, to: anchor) else {
             return .unresolved("Cannot resolve relative date")
         }
-        let target = calendar.dateComponents([.year, .month, .day], from: tomorrow)
+        let target = calendar.dateComponents([.year, .month, .day], from: day)
         let candidates = matchingInstants(year: target.year!, month: target.month!, day: target.day!, hour: hour, minute: minute, zone: zone)
         return candidates.count == 1 ? .exact(candidates[0]) : .unresolved("Local time is missing or repeated")
     }

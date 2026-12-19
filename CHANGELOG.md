@@ -1,5 +1,13 @@
 # 版本记录 · Changelog
 
+## 0.4.5 — 2026-12-19
+
+- 修复 `tomorrow by 4pm PST` 等预告缺少倒计时的问题。以原帖发布时间和所写时区为准，按用户选择的时区显示预计最迟时间。
+- 区分明确截止时刻和 EOD 午夜估算。升级时静默补算已保存的预告，保留手动机会的独立失效规则。
+
+- Fixed missing countdowns for deadlines such as `tomorrow by 4pm PST`. Relative days use the publication date in the stated time zone.
+- Clock deadlines and midnight EOD estimates have distinct labels. Saved previews update silently, and manual expiry rules stay separate.
+
 ## 0.4.4 — 2026-10-26
 
 - 修复操作卡顿与持续高CPU占用：窗口每秒刷新曾反复筛选AI历史、解析活动背景并计算指纹，现在仅在数据变化后重建筛选结果。

@@ -109,6 +109,38 @@ final class RuleNotificationTests: XCTestCase {
         XCTAssertEqual(model.events.first { $0.id == "dismissed" }?.state, .dismissed)
     }
 
+    func testUpgradeRestoresClockDeadlineFromStoredPreviewWithoutAnotherAlert() async throws {
+        let (model, dir) = makeModel()
+        defer { model.stop(); try? FileManager.default.removeItem(at: dir) }
+        let published = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970) - 120)
+        let text = "OK fine. Reset landing tomorrow by 4pm PST. Merry GPT-6.3 Astra."
+        let legacy = ResetEvent(id: "status-10", revision: 1, kind: .lead, confirmedAnnouncement: true,
+            state: .unresolved, precision: .unknown, title: "额度重置预告", titleEN: "Quota reset announced",
+            products: ["astra"], audience: "unknown",
+            evidence: [Evidence(sourceID: "codex-reset-json", itemID: "10", sourceKind: .communityFeed,
+                url: URL(string: "https://x.com/thsottiaux/status/10"), publishedAt: published, fetchedAt: published,
+                excerpt: text, contentHash: "legacy")], firstSeenAt: published, updatedAt: published,
+            classifierVersion: 9, evidenceRank: 3, announcementStage: "preview")
+        let store = LocalStore(directory: dir)
+        try await store.saveEvents([legacy])
+        var alerts = 0
+        model.onNewActionableEvent = { _ in alerts += 1 }
+        await model.start().value
+        let revised = try XCTUnwrap(model.activeEvent)
+        XCTAssertEqual(revised.state, .scheduled)
+        XCTAssertTrue(revised.isResetDeadline)
+        XCTAssertEqual(revised.firstSeenAt, published)
+        XCTAssertEqual(revised.revision, legacy.revision)
+        let saved = await store.loadEventsResult()
+        XCTAssertEqual(saved.value.first?.countdownAt, revised.countdownAt)
+        RuleFeedProtocol.publication = published
+        RuleFeedProtocol.posts = [("10", text)]
+        await model.refresh()
+        XCTAssertEqual(model.events.count, 1)
+        XCTAssertEqual(model.activeEvent?.countdownAt, revised.countdownAt)
+        XCTAssertEqual(alerts, 0)
+    }
+
     func testNewCompletionNotifiesOnceWithoutAnUpcomingCountdown() async throws {
         let (model, dir) = makeModel()
         defer { try? FileManager.default.removeItem(at: dir) }

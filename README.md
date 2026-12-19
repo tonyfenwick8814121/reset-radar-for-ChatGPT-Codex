@@ -15,7 +15,7 @@
 
 ### 下载与环境
 
-**[下载 v0.4.4 · Apple 芯片版](https://github.com/tonyfenwick8814121/reset-radar-for-ChatGPT-Codex/releases/download/v0.4.4/Reset-Radar-0.4.4-arm64.zip)**
+**[下载 v0.4.5 · Apple 芯片版](https://github.com/tonyfenwick8814121/reset-radar-for-ChatGPT-Codex/releases/download/v0.4.5/Reset-Radar-0.4.5-arm64.zip)**
 
 需要 **macOS 14+、Apple 芯片（M 系列）和网络连接**。解压后将 `Reset Radar.app` 拖入“应用程序”并打开，无需安装开发工具。
 
@@ -23,10 +23,10 @@
 
 ### 版本更新
 
-**v0.4.4 · 2026-10-26**
+**v0.4.5 · 2026-12-19**
 
-- 修复窗口操作卡顿和持续高 CPU 占用，避免每秒刷新时反复解析 AI 历史。
-- 数据变化后立即更新显示；倒计时、24小时过期、监测和提醒规则保持。
+- 支持 `tomorrow by 4pm PST` 等截止倒计时，按原帖所写时区的日期计算“明天”，换算成你选择的时区。
+- 升级自动补算已收到的预告，不重复响铃。重置可能提前，到点仍需确认。
 
 可选 AI 交叉验证默认关闭，配置方式见[说明](docs/AI_REVIEW.md)。
 
@@ -45,7 +45,7 @@ A free macOS menu-bar app that monitors public ChatGPT / Codex quota reset annou
 
 ### Download & requirements
 
-**[Download v0.4.4 · Apple silicon](https://github.com/tonyfenwick8814121/reset-radar-for-ChatGPT-Codex/releases/download/v0.4.4/Reset-Radar-0.4.4-arm64.zip)**
+**[Download v0.4.5 · Apple silicon](https://github.com/tonyfenwick8814121/reset-radar-for-ChatGPT-Codex/releases/download/v0.4.5/Reset-Radar-0.4.5-arm64.zip)**
 
 Requires **macOS 14+, Apple silicon (M series) and internet access**. Unzip, drag `Reset Radar.app` into Applications and open it. No developer tools required.
 
@@ -53,10 +53,10 @@ This preview is not Developer ID signed or notarized; macOS may block the first 
 
 ### Updates
 
-**v0.4.4 · 2026-10-26**
+**v0.4.5 · 2026-12-19**
 
-- Fixed sluggish window controls and sustained high CPU usage by reusing unchanged AI history selections.
-- Display updates when data changes; countdowns, 24-hour expiry, monitoring and notification rules are preserved.
+- Countdowns now support deadlines like `tomorrow by 4pm PST`. The original post date in the stated time zone determines “tomorrow”.
+- Saved previews update without another discovery alert. Resets may finish early. Reaching the deadline still requires confirmation.
 
 Optional AI cross-check is off by default. [Setup guide](docs/AI_REVIEW.md)
 

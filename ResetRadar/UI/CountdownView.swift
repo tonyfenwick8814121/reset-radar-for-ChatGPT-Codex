@@ -25,8 +25,8 @@ struct CountdownView: View {
             statusHeader
             countdown(now: now)
             targetLine
-            if let zone = event?.resetDeadlineZone, event?.isResetDeadline == true, event?.state != .announcedComplete {
-                Text(locale == .zhHans ? "按原文 \(zone) 推算 · EOD 按午夜估算 · 可能提前完成" : "\(zone) as written · EOD estimated at midnight · May finish earlier")
+            if let event, let zone = event.resetDeadlineZone, event.isResetDeadline, event.state != .announcedComplete {
+                Text(Self.deadlineNote(zone: zone, claim: event.matchedText ?? "", locale: locale))
                     .font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.center)
             }
             queryLine
@@ -305,9 +305,9 @@ struct CountdownView: View {
                 Text(excerpt).font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(2)
                     .textSelection(.enabled)
             }
-            if event.isResetDeadline, event.resetDeadlineZone == "PST", let published = event.bestEvidence?.publishedAt,
-               TimeZone(identifier: "America/Los_Angeles")?.isDaylightSavingTime(for: published) == true {
-                Text(locale == .zhHans ? "原文 PST 按 UTC−8 换算。若作者泛指美西当前的夏令时，截止时间会早 1 小时；EOD 未给出精确时刻，请提前核对账号。" : "PST is treated as UTC−8. If the author meant current Pacific daylight time, the deadline is 1 hour earlier. EOD gives no exact time; check your account early.")
+            if event.isResetDeadline, event.resetDeadlineZone == "PST", let target = event.targetAt,
+               TimeZone(identifier: "America/Los_Angeles")?.isDaylightSavingTime(for: target) == true {
+                Text(locale == .zhHans ? "原文 PST 按 UTC−8 换算。若作者指美西夏令时，截止时间会早 1 小时，请提前核对账号。" : "PST is treated as UTC−8. If the author meant Pacific daylight time, the deadline is 1 hour earlier. Check your account early.")
                     .font(.system(size: 9)).foregroundStyle(.secondary)
             }
             HStack {
@@ -458,6 +458,13 @@ struct CountdownView: View {
         formatter.locale = Locale(identifier: locale.rawValue)
         formatter.unitsStyle = .short
         return formatter.localizedString(for: date, relativeTo: Date())
+    }
+
+    static func deadlineNote(zone: String, claim: String, locale: AppLocale) -> String {
+        if claim.contains("eod") || claim.contains("end of day") || claim.contains("end of the day") {
+            return locale == .zhHans ? "按原文 \(zone) 推算 · EOD 按午夜估算 · 可能提前完成" : "\(zone) as written · EOD estimated at midnight · May finish earlier"
+        }
+        return locale == .zhHans ? "按原文 \(zone) 换算 · 可能提前完成" : "Converted from \(zone) · May finish earlier"
     }
 
     static func remaining(_ interval: TimeInterval) -> String {
